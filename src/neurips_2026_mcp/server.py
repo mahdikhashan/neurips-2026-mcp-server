@@ -7,17 +7,17 @@ from typing import Literal
 
 from mcp.server.mcpserver import MCPServer
 
-from . import networking
+from . import networking, schedule
 from .store import Store
 
 mcp = MCPServer(
     "neurips-2026",
-    version="0.2.0",
+    version="0.3.0",
     instructions=(
         "Search and read NeurIPS 2026 papers (9,094), the research questions they ask (882), and "
         "checked answers for the 300 most-asked questions. Paper ids look like 'p156764' (NeurIPS "
         "poster number); question ids are integers as strings. Typical flow: search_questions or "
-        "search_papers -> get_question / get_paper -> get_answer. For conferences: find_researchers, get_researcher, prepare_poster_visit, find_research_connections and conversation notes. All summaries and answers were "
+        "search_papers -> get_question / get_paper -> get_answer. For conferences: find_researchers, get_researcher, prepare_poster_visit, find_research_connections, get_poster_locations and conversation notes. All summaries and answers were "
         "written by language models from titles and abstracts and can be wrong; abstracts are not "
         "included, so point users to neurips_url for the source. Data: "
         "https://jalammar.github.io/neurips_2026/"
@@ -391,6 +391,30 @@ def find_research_connections(interests: list[str], questions_per_interest: int 
         limit: Max number of debates to return.
     """
     return networking.find_research_connections(store(), interests, questions_per_interest, limit)
+
+
+@mcp.tool()
+def get_poster_locations(paper_ids: list[str]) -> dict:
+    """Where and when each poster is presented: session date and time, hall and board number.
+
+    Reads the official NeurIPS 2026 poster page for each paper live (the dataset has no
+    schedule), then returns the posters sorted into a day-by-day route. Up to 40 ids.
+
+    Args:
+        paper_ids: Paper ids ('p138880' or '138880').
+    """
+    return schedule.poster_locations(store(), paper_ids)
+
+
+@mcp.prompt()
+def poster_route(paper_ids: str) -> str:
+    """Plan a day-by-day route through the posters you want to see."""
+    return (
+        f"Call get_poster_locations for these papers: {paper_ids}. Then give me a day-by-day plan: for "
+        "each session, the posters in order of hall and board number, with one line on why each is worth "
+        "the visit. Flag sessions where two of my posters clash, and list posters with no session yet. "
+        "Remind me to check the official schedule for changes."
+    )
 
 
 @mcp.tool()

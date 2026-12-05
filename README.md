@@ -25,10 +25,14 @@ An [MCP](https://modelcontextprotocol.io) server that lets any LLM agent search 
 - **Researcher profiles.** `get_researcher` lists someone's NeurIPS 2026 papers, their role on each, frequent co-authors and the research questions they work on.
 - **Poster prep.** `prepare_poster_visit` gathers a paper's method, results and limitations, where it stands in its field's debates, and nearby papers, so you can ask sharp questions.
 - **Research connections.** `find_research_connections` finds researchers who reached different conclusions on the same question, and papers from other fields that sit close to your topic.
+- **Poster locations.** `get_poster_locations` reads each poster's session time, hall and board number from the official NeurIPS 2026 page and sorts your posters into a day-by-day route.
 - **Conversation notes.** `save_conversation_note` and `list_conversation_notes` keep notes from your conversations, linked to the person's papers. Notes are stored only on your machine.
 
+> `get_poster_locations` is the only tool that uses the network: it reads public poster pages on
+> neurips.cc and caches them for an hour. Set `NEURIPS_2026_OFFLINE=1` to turn this off.
+>
 > The networking tools work from author lists. Names are not disambiguated, and being an author
-> does not mean someone is attending in person. The dataset has no attendance, schedule or contact
+> does not mean someone is attending in person. The dataset has no attendance or contact
 > information: check those yourself.
 
 ## Tools
@@ -47,6 +51,7 @@ An [MCP](https://modelcontextprotocol.io) server that lets any LLM agent search 
 | `get_researcher` | One author's papers, roles, co-authors, groups and research questions |
 | `prepare_poster_visit` | A paper's method, results, limitations, debates and nearest papers |
 | `find_research_connections` | Debates between researchers on your topics, and cross-field neighbours |
+| `get_poster_locations` | Session date and time, hall and board for each poster, live from neurips.cc, as a day-by-day route |
 | `save_conversation_note` / `list_conversation_notes` | Local notes from conference conversations, linked to papers |
 
 ## Prompts
@@ -58,6 +63,7 @@ The server also ships prompt templates. In clients that support MCP prompts they
 | `networking_brief` | your interests | Top 10 researchers, 5 conversations, 3 cross-field links, 5 technical questions and a one-page brief |
 | `poster_questions` | paper id | Three questions for a poster: method, limitation, future work |
 | `research_connections` | your interests | Who disagrees with whom on your topics, and what could transfer from other fields |
+| `poster_route` | paper ids | A day-by-day route through your posters, with clashes flagged |
 | `conversation_followup` | researcher name | A summary of your notes and two follow-ups |
 
 ## Install
@@ -110,6 +116,7 @@ Clients then connect to `http://<host>:8000/mcp`.
 - "I work on autonomous LLM agents, long-term memory and reinforcement learning, and I'm attending NeurIPS 2026 in person. Who should I try to meet, and what should I ask them?"
 - "Give me three questions to ask at poster 138880: one on the method, one on a limitation, one on future work."
 - "Who disagrees with whom on agent memory? Suggest a question that would interest both sides."
+- "Where and when are posters 155719, 151649 and 151832? Plan my route and flag clashes."
 - "Show me the profile of <author name>: their papers, co-authors and research questions."
 - "Save a note: I talked to <author name> about memory write policies; follow up by sending the TRIM paper."
 - "What did I discuss with <author name>? Suggest a follow-up message and a small joint experiment."
@@ -144,6 +151,8 @@ Set `NEURIPS_2026_DATA_DIR` to load the data from another folder, and `NEURIPS_2
 ```bash
 uv venv && uv pip install -e .
 .venv/bin/python tests/smoke_test.py
+.venv/bin/python tests/schedule_test.py                      # offline parser test
+NEURIPS_2026_LIVE=1 .venv/bin/python tests/schedule_test.py  # also reads two live poster pages
 ```
 
 ## Credits

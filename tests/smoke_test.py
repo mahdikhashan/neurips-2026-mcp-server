@@ -11,7 +11,7 @@ from mcp.client.stdio import stdio_client
 
 async def main() -> None:
     notes = os.path.join(tempfile.mkdtemp(), "notes.jsonl")
-    params = StdioServerParameters(command=sys.executable, args=["-m", "neurips_2026_mcp.server"], env={**os.environ, "NEURIPS_2026_NOTES": notes})
+    params = StdioServerParameters(command=sys.executable, args=["-m", "neurips_2026_mcp.server"], env={**os.environ, "NEURIPS_2026_NOTES": notes, "NEURIPS_2026_OFFLINE": "1"})
     async with stdio_client(params) as (r, w), ClientSession(r, w) as s:
         await s.initialize()
         tools = [t.name for t in (await s.list_tools()).tools]
@@ -67,9 +67,11 @@ async def main() -> None:
         notes = await call("list_conversation_notes", researcher=top["name"])
         assert notes["notes"] and notes["notes"][-1]["papers"], notes
         prompts = [p.name for p in (await s.list_prompts()).prompts]
-        assert {"networking_brief", "poster_questions", "research_connections", "conversation_followup"} <= set(prompts), prompts
+        assert {"networking_brief", "poster_questions", "research_connections", "conversation_followup", "poster_route"} <= set(prompts), prompts
         pr = await s.get_prompt("networking_brief", {"interests": "agent memory, RL"})
         assert "find_researchers" in pr.messages[0].content.text
+        loc = await call("get_poster_locations", paper_ids=["138880", "p155719"])
+        assert len(loc["posters"]) == 2 and loc["caveat"], loc  # offline here; schedule_test.py covers parsing
         print("networking ok:", len(fr["researchers"]), "researchers;", len(rc["debates"]), "debates;", prompts)
 
 
