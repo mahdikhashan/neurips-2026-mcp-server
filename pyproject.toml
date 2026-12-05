@@ -1,6 +1,6 @@
 [project]
 name = "neurips-2026-mcp-server"
-version = "0.1.0"
+version = "0.2.0"
 description = "MCP server for querying NeurIPS 2026 papers, research questions and checked answers"
 readme = "README.md"
 requires-python = ">=3.10"

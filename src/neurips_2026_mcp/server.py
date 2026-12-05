@@ -7,16 +7,17 @@ from typing import Literal
 
 from mcp.server.mcpserver import MCPServer
 
+from . import networking
 from .store import Store
 
 mcp = MCPServer(
     "neurips-2026",
-    version="0.1.0",
+    version="0.2.0",
     instructions=(
         "Search and read NeurIPS 2026 papers (9,094), the research questions they ask (882), and "
         "checked answers for the 300 most-asked questions. Paper ids look like 'p156764' (NeurIPS "
         "poster number); question ids are integers as strings. Typical flow: search_questions or "
-        "search_papers -> get_question / get_paper -> get_answer. All summaries and answers were "
+        "search_papers -> get_question / get_paper -> get_answer. For conferences: find_researchers, get_researcher, prepare_poster_visit, find_research_connections and conversation notes. All summaries and answers were "
         "written by language models from titles and abstracts and can be wrong; abstracts are not "
         "included, so point users to neurips_url for the source. Data: "
         "https://jalammar.github.io/neurips_2026/"
@@ -332,6 +333,136 @@ def dataset_info() -> dict:
         "caveat": "All text was written by language models from titles and abstracts and can be wrong.",
         "corrections": "https://jalammar.github.io/neurips_2026/feedback/?on=site",
     }
+
+
+# --- Conference networking -------------------------------------------------------------
+
+
+@mcp.tool()
+def find_researchers(
+    interests: list[str],
+    area: str | None = None,
+    limit: int = 15,
+    papers_per_interest: int = 80,
+    min_interests: int = 1,
+) -> dict:
+    """Rank NeurIPS 2026 authors whose papers match your research interests: who to meet.
+
+    Searches each interest separately, then scores every author by how relevant their papers are,
+    counting sole/first/last authorship fully and middle authorship at half, and favouring people
+    who cover several of your interests. Names are not disambiguated and authorship does not mean
+    the person attends in person.
+
+    Args:
+        interests: Your research interests, one per item, e.g. ["agent memory", "reinforcement learning for LLM agents"].
+        area: Optional area slug to restrict papers (see list_areas).
+        limit: Number of researchers to return (1-50).
+        papers_per_interest: How many top papers to consider for each interest (10-300).
+        min_interests: Only return researchers covering at least this many of your interests.
+    """
+    return networking.find_researchers(store(), interests, area, limit, papers_per_interest, min_interests)
+
+
+@mcp.tool()
+def get_researcher(name: str) -> dict:
+    """Research profile of one author: their NeurIPS 2026 papers, role on each, frequent co-authors,
+    groups, areas and the research questions their papers address. Matches the name exactly
+    (case-insensitive); if nothing matches, returns similar names."""
+    return networking.get_researcher(store(), name)
+
+
+@mcp.tool()
+def prepare_poster_visit(paper_id: str) -> dict:
+    """Everything needed to prepare good questions before visiting a poster: the paper's problem,
+    method, results and limitations; where it stands in the debates of its research questions;
+    gaps in the field; and nearby papers to compare it with."""
+    return networking.prepare_poster_visit(store(), paper_id)
+
+
+@mcp.tool()
+def find_research_connections(interests: list[str], questions_per_interest: int = 4, limit: int = 12) -> dict:
+    """Find conversations worth having: researchers who reached different conclusions on the same
+    research question (from checked answers), and papers from other fields that sit close to your
+    topic on the paper map.
+
+    Args:
+        interests: Your research interests, one per item.
+        questions_per_interest: Answered research questions to scan for each interest.
+        limit: Max number of debates to return.
+    """
+    return networking.find_research_connections(store(), interests, questions_per_interest, limit)
+
+
+@mcp.tool()
+def save_conversation_note(researcher: str, note: str, paper_ids: list[str] | None = None, follow_up: str | None = None) -> dict:
+    """Save a note after talking to someone at the conference. The note is linked to the
+    researcher's papers and stored locally (NEURIPS_2026_NOTES, default ~/.neurips-2026-mcp/notes.jsonl).
+
+    Args:
+        researcher: Who you talked to.
+        note: What you discussed.
+        paper_ids: Papers you talked about; defaults to all of this researcher's papers.
+        follow_up: Optional next step, e.g. "send dataset link".
+    """
+    return networking.save_conversation_note(store(), researcher, note, paper_ids, follow_up)
+
+
+@mcp.tool()
+def list_conversation_notes(researcher: str | None = None) -> dict:
+    """List saved conversation notes, optionally for one researcher, with the linked papers."""
+    return networking.list_conversation_notes(store(), researcher)
+
+
+@mcp.prompt()
+def networking_brief(interests: str) -> str:
+    """Who should I meet at NeurIPS 2026? A personalised networking brief."""
+    return (
+        f"Act as my NeurIPS 2026 networking agent. My research interests are: {interests}.\n\n"
+        "1. Call find_researchers with my interests (one per item), then get_researcher for the most promising names.\n"
+        "2. Call find_research_connections with the same interests.\n"
+        "3. For the top papers, call prepare_poster_visit.\n\n"
+        "Then write:\n"
+        "A. My top 10 researchers to talk to. For each: name, relevant paper titles and ids, main contribution, "
+        "why it matters for my interests, one specific technical question, one possible collaboration, and a short conversation opener.\n"
+        "B. Five research conversations worth having, using the debates from find_research_connections.\n"
+        "C. Three connections to other fields I might overlook, using the cross-field bridges.\n"
+        "D. Five technical questions likely to start a real discussion.\n"
+        "E. A one-page preparation brief to read before the conference.\n\n"
+        "Rules: give the evidence (paper ids) for every recommendation. Do not assume any author is attending; "
+        "say attendance, schedules and contact details must be checked separately. Do not invent contact details "
+        "or session times. Prefer relevant work over famous names."
+    )
+
+
+@mcp.prompt()
+def poster_questions(paper_id: str) -> str:
+    """Three sharp questions to ask at a poster."""
+    return (
+        f"Call prepare_poster_visit for paper {paper_id}. Then give me three questions to ask the authors: "
+        "one about the method, one about a limitation or assumption, and one about future work. Ground each "
+        "question in a specific field of the record, and use the research-question debates to ask where the "
+        "paper stands. Add one sentence on how this paper differs from its nearest neighbour."
+    )
+
+
+@mcp.prompt()
+def research_connections(interests: str) -> str:
+    """Pairs of researchers who disagree, and links to other fields."""
+    return (
+        f"Call find_research_connections with these interests: {interests}. For each debate, name the "
+        "researchers on both sides, state the disagreement in one sentence, and suggest a question that "
+        "would interest both. Then explain each cross-field bridge and what idea could transfer."
+    )
+
+
+@mcp.prompt()
+def conversation_followup(researcher: str) -> str:
+    """Turn notes from a conversation into follow-up ideas."""
+    return (
+        f"Call list_conversation_notes for {researcher} and get_researcher for the same name. Summarise "
+        "what we discussed, link it to their papers, and propose two concrete follow-ups: one message I "
+        "could send and one small joint experiment or idea."
+    )
 
 
 def main() -> None:
